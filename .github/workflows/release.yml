@@ -31,13 +31,16 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          packages: |
-            platform-tools
-            platforms;android-36.1
-            build-tools;36.0.0
+      - name: Install Android SDK 36.1 and accept licenses
+        run: |
+          SDKMANAGER="$(command -v sdkmanager || ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -n 1)"
+          (set +o pipefail; yes | "$SDKMANAGER" --licenses > /dev/null)
+          "$SDKMANAGER" --install "cmdline-tools;latest"
+          if [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          fi
+          (set +o pipefail; yes | "$SDKMANAGER" --licenses > /dev/null)
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-36.1" "build-tools;36.0.0"
 
       - name: Set up latest Gradle
         uses: gradle/actions/setup-gradle@v4
