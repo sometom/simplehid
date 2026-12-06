@@ -18,7 +18,6 @@ object IconDrawables {
     PHONE,
     MEDIA,
     BLUETOOTH,
-    SETTINGS,
     ARROW_UP,
     ARROW_DOWN,
     ARROW_LEFT,
@@ -72,7 +71,6 @@ object IconDrawables {
         Kind.PHONE -> drawPhone(canvas)
         Kind.MEDIA -> drawMedia(canvas)
         Kind.BLUETOOTH -> drawBluetooth(canvas)
-        Kind.SETTINGS -> drawSettings(canvas)
         Kind.ARROW_UP -> drawArrow(canvas, 0f)
         Kind.ARROW_RIGHT -> drawArrow(canvas, 90f)
         Kind.ARROW_DOWN -> drawArrow(canvas, 180f)
@@ -113,18 +111,6 @@ object IconDrawables {
       path.lineTo(17f, 7f)
       path.lineTo(7f, 17f)
       canvas.drawPath(path, strokePaint)
-    }
-
-    private fun drawSettings(canvas: Canvas) {
-      strokePaint.strokeWidth = 1.9f
-      canvas.drawCircle(12f, 12f, 3.3f, strokePaint)
-      for (i in 0 until 8) {
-        canvas.save()
-        canvas.rotate(i * 45f, 12f, 12f)
-        canvas.drawLine(12f, 3.2f, 12f, 5.5f, strokePaint)
-        canvas.restore()
-      }
-      canvas.drawCircle(12f, 12f, 6.8f, strokePaint)
     }
 
     private fun drawArrow(canvas: Canvas, degrees: Float) {

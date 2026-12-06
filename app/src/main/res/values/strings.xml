@@ -6,7 +6,6 @@
     <string name="last_used_badge">Last used</string>
     <string name="empty_devices_title">No paired devices</string>
     <string name="empty_devices_hint">Pair a PC, Linux machine, or Android device in Bluetooth settings, then return here.</string>
-    <string name="open_bluetooth_settings">Bluetooth settings</string>
     <string name="permission_needed_title">Bluetooth permission required</string>
     <string name="permission_needed_hint">Allow Nearby devices access so SimpleHID can list paired hosts and connect as a wireless mouse.</string>
     <string name="grant_permission">Allow access</string>
@@ -21,7 +20,6 @@
     <string name="notification_title">Connected to %1$s</string>
     <string name="notification_body">Wireless mouse &amp; media remote active</string>
     <string name="notification_disconnect">Disconnect</string>
-    <string name="cd_bluetooth_settings">Open Bluetooth settings</string>
     <string name="cd_device_computer">Computer</string>
     <string name="cd_device_phone">Phone</string>
     <string name="cd_device_media">Media device</string>

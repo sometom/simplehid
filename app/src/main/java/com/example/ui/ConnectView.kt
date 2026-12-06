@@ -8,7 +8,6 @@ import android.view.Gravity
 import android.view.View
 import android.widget.Button
 import android.widget.FrameLayout
-import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -24,7 +23,6 @@ class ConnectView(
   private val colors: ThemeColors,
   private val onConnectDevice: (PairedHostDevice) -> Unit,
   private val onCancelConnect: () -> Unit,
-  private val onOpenBluetoothSettings: () -> Unit,
   private val onRequestPermission: () -> Unit,
   private val onDismissNotice: () -> Unit,
 ) : LinearLayout(context) {
@@ -63,18 +61,11 @@ class ConnectView(
       insets
     }
 
-    // Minimal Header: App title + readiness status + Bluetooth Settings icon button
-    val headerRow =
-      LinearLayout(context).apply {
-        orientation = HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
-      }
-
+    // Minimal Header: App title + readiness status
     val titleCol =
       LinearLayout(context).apply {
         orientation = VERTICAL
-        layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+        layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
       }
 
     val appTitle =
@@ -92,30 +83,7 @@ class ConnectView(
       }
     titleCol.addView(appTitle)
     titleCol.addView(readinessLabel)
-
-    val settingsBtn =
-      ImageButton(context).apply {
-        val touchSize = dp(context, 48f)
-        layoutParams = LayoutParams(touchSize, touchSize)
-        contentDescription = context.getString(R.string.cd_bluetooth_settings)
-        tag = "bluetooth_settings_button"
-        background =
-          rippleRounded(
-            context,
-            0x00000000,
-            withAlpha(colors.onSurface, 0.14f),
-            24f,
-          )
-        setImageDrawable(
-          IconDrawables.create(IconDrawables.Kind.SETTINGS, colors.onSurfaceVariant, dp(context, 22f))
-        )
-        scaleType = ImageView.ScaleType.CENTER
-        setOnClickListener { onOpenBluetoothSettings() }
-      }
-
-    headerRow.addView(titleCol)
-    headerRow.addView(settingsBtn)
-    addView(headerRow)
+    addView(titleCol)
 
     addSpace(12f)
 
@@ -255,20 +223,7 @@ class ConnectView(
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setTextColor(colors.onSurfaceVariant)
             gravity = Gravity.CENTER
-            setPadding(dp(context, 16f), 0, dp(context, 16f), dp(context, 18f))
-          }
-        )
-        addView(
-          Button(context).apply {
-            text = context.getString(R.string.open_bluetooth_settings)
-            tag = "empty_bluetooth_settings_button"
-            isAllCaps = false
-            minimumHeight = dp(context, 48f)
-            setTextColor(colors.onPrimary)
-            background =
-              rippleRounded(context, colors.primary, withAlpha(colors.onPrimary, 0.2f), 24f)
-            setPadding(dp(context, 22f), dp(context, 10f), dp(context, 22f), dp(context, 10f))
-            setOnClickListener { onOpenBluetoothSettings() }
+            setPadding(dp(context, 16f), 0, dp(context, 16f), 0)
           }
         )
       }

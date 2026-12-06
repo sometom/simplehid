@@ -2,11 +2,9 @@ package com.example
 
 import android.Manifest
 import android.app.Activity
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowInsetsController
@@ -63,7 +61,6 @@ class MainActivity : Activity(), HidController.Listener {
           hidController.connect(device)
         },
         onCancelConnect = { hidController.cancelConnect() },
-        onOpenBluetoothSettings = ::openBluetoothSettings,
         onRequestPermission = ::requestRequiredPermissions,
         onDismissNotice = {
           noticeMessage = null
@@ -281,13 +278,6 @@ class MainActivity : Activity(), HidController.Listener {
         }
       }
       window.decorView.systemUiVisibility = flags
-    }
-  }
-
-  private fun openBluetoothSettings() {
-    try {
-      startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
-    } catch (_: Exception) {
     }
   }
 

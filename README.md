@@ -15,9 +15,9 @@ Use the prompt below to recreate SimpleHID from scratch:
 >
 > **Two-Screen Experience**
 > 1. **Connect Screen** (shown at launch and when disconnected):
->    - Check live Bluetooth state on startup; if Bluetooth is actually turned off, show a brief notice and exit immediately.
->    - Show only paired devices with device-type icons and a **Last used** badge sorted first, plus quick access to system Bluetooth settings to pair new hosts.
->    - Keep mouse readiness active while temporarily switching to Bluetooth settings, pausing readiness only when the app is closed while disconnected.
+>    - Never turn Bluetooth on or off in the app (the user manages Bluetooth directly). Check live Bluetooth state on startup; if Bluetooth is actually turned off, show a brief notice and exit immediately.
+>    - Show only paired devices with device-type icons and a **Last used** badge sorted first, with no Bluetooth settings shortcuts or buttons (display only a plain-text pairing hint when no paired devices are found).
+>    - Keep mouse readiness active while temporarily switching away to system Bluetooth settings, pausing readiness only when the app is closed while disconnected.
 >    - Display an inline connecting banner that immediately cancels on tap and times out cleanly if the host stops responding.
 > 2. **Mouse Control Screen** (opens automatically on connection; Back or closing disconnects):
 >    - Minimal top bar showing only a status dot and the connected device's name.
