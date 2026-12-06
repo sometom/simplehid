@@ -10,14 +10,12 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
-import androidx.core.app.NotificationCompat
-import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
 
 /**
- * Lightweight Foreground Service with connectedDevice type to keep the Bluetooth HID
- * connection alive while the phone is locked, with a silent ongoing status notification.
+ * Pure native Foreground Service (connectedDevice) that keeps the Bluetooth HID session
+ * alive while the screen is locked with a quiet ongoing status notification.
  */
 class HidForegroundService : Service() {
 
@@ -30,7 +28,8 @@ class HidForegroundService : Service() {
       return START_NOT_STICKY
     }
 
-    val deviceName = intent?.getStringExtra(EXTRA_DEVICE_NAME).orEmpty().ifBlank { getString(R.string.app_name) }
+    val deviceName =
+      intent?.getStringExtra(EXTRA_DEVICE_NAME).orEmpty().ifBlank { getString(R.string.app_name) }
     createNotificationChannel()
     val notification = buildNotification(deviceName)
 
@@ -47,7 +46,6 @@ class HidForegroundService : Service() {
   }
 
   override fun onTaskRemoved(rootIntent: Intent?) {
-    // Closing the app from Recents disconnects if active and pauses HID readiness cleanly.
     HidController.getInstance(applicationContext).onAppClosing()
     stopForeground(STOP_FOREGROUND_REMOVE)
     stopSelf()
@@ -62,14 +60,13 @@ class HidForegroundService : Service() {
   private fun createNotificationChannel() {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       val manager = getSystemService(NotificationManager::class.java) ?: return
-      val existing = manager.getNotificationChannel(CHANNEL_ID)
-      if (existing == null) {
+      if (manager.getNotificationChannel(CHANNEL_ID) == null) {
         val channel =
           NotificationChannel(
-            CHANNEL_ID,
-            getString(R.string.notification_channel_name),
-            NotificationManager.IMPORTANCE_LOW,
-          )
+              CHANNEL_ID,
+              getString(R.string.notification_channel_name),
+              NotificationManager.IMPORTANCE_LOW,
+            )
             .apply {
               description = getString(R.string.notification_channel_desc)
               setShowBadge(false)
@@ -82,6 +79,7 @@ class HidForegroundService : Service() {
     }
   }
 
+  @Suppress("DEPRECATION")
   private fun buildNotification(deviceName: String): Notification {
     val openIntent =
       Intent(this, MainActivity::class.java).apply {
@@ -105,17 +103,26 @@ class HidForegroundService : Service() {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
       )
 
-    return NotificationCompat.Builder(this, CHANNEL_ID)
+    val builder =
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        Notification.Builder(this, CHANNEL_ID)
+      } else {
+        Notification.Builder(this).setPriority(Notification.PRIORITY_LOW)
+      }
+
+    val disconnectAction =
+      Notification.Action.Builder(null, getString(R.string.notification_disconnect), disconnectPendingIntent)
+        .build()
+
+    return builder
       .setSmallIcon(R.drawable.ic_notification_mouse)
       .setContentTitle(getString(R.string.notification_title, deviceName))
       .setContentText(getString(R.string.notification_body))
       .setOngoing(true)
-      .setSilent(true)
       .setOnlyAlertOnce(true)
-      .setPriority(NotificationCompat.PRIORITY_LOW)
-      .setCategory(NotificationCompat.CATEGORY_SERVICE)
+      .setCategory(Notification.CATEGORY_SERVICE)
       .setContentIntent(openPendingIntent)
-      .addAction(0, getString(R.string.notification_disconnect), disconnectPendingIntent)
+      .addAction(disconnectAction)
       .build()
   }
 
@@ -131,7 +138,11 @@ class HidForegroundService : Service() {
           putExtra(EXTRA_DEVICE_NAME, deviceName)
         }
       try {
-        ContextCompat.startForegroundService(context, intent)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+          context.startForegroundService(intent)
+        } else {
+          context.startService(intent)
+        }
       } catch (_: Exception) {
       }
     }

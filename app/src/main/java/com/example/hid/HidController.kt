@@ -15,21 +15,10 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
-import androidx.annotation.RequiresApi
-import androidx.core.content.ContextCompat
+import android.os.Handler
+import android.os.Looper
+import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.Executors
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
 
 enum class DeviceType {
   COMPUTER,
@@ -62,10 +51,6 @@ sealed interface HidNotice {
   data object BluetoothDisabled : HidNotice
 }
 
-/**
- * Pure sorting helper for paired host devices so last-used device is always first,
- * followed by remaining devices sorted alphabetically by display name.
- */
 internal fun sortPairedDevices(
   devices: List<PairedHostDevice>,
   lastUsedAddress: String?,
@@ -82,9 +67,16 @@ internal fun sortPairedDevices(
 @SuppressLint("MissingPermission")
 class HidController private constructor(private val appContext: Context) {
 
-  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+  interface Listener {
+    fun onStateChanged()
+
+    fun onNotice(notice: HidNotice)
+  }
+
+  private val mainHandler = Handler(Looper.getMainLooper())
   private val hidExecutor = Executors.newSingleThreadExecutor()
   private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+  private val listeners = CopyOnWriteArraySet<Listener>()
 
   private val bluetoothManager: BluetoothManager? =
     appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
@@ -95,7 +87,7 @@ class HidController private constructor(private val appContext: Context) {
   private var connectedDevice: BluetoothDevice? = null
   private var connectingTarget: BluetoothDevice? = null
   private var queuedDevice: BluetoothDevice? = null
-  private var connectTimeoutJob: Job? = null
+  private var connectTimeoutRunnable: Runnable? = null
   private var proxyRequested = false
   private var isRegistered = false
   private var userCancelledConnect = false
@@ -103,36 +95,40 @@ class HidController private constructor(private val appContext: Context) {
   @Volatile private var currentButtons = 0
   @Volatile private var currentConsumerMask = 0
 
-  private val _connectionState = MutableStateFlow<HidConnectionState>(HidConnectionState.Disconnected)
-  val connectionState: StateFlow<HidConnectionState> = _connectionState.asStateFlow()
+  @Volatile
+  var connectionState: HidConnectionState = HidConnectionState.Disconnected
+    private set
 
-  private val _pairedDevices = MutableStateFlow<List<PairedHostDevice>>(emptyList())
-  val pairedDevices: StateFlow<List<PairedHostDevice>> = _pairedDevices.asStateFlow()
+  @Volatile
+  var pairedDevices: List<PairedHostDevice> = emptyList()
+    private set
 
-  private val _isHidReady = MutableStateFlow(false)
-  val isHidReady: StateFlow<Boolean> = _isHidReady.asStateFlow()
+  @Volatile
+  var isHidReady: Boolean = false
+    private set
 
-  private val _isBluetoothOn = MutableStateFlow(checkBluetoothEnabled())
-  val isBluetoothOn: StateFlow<Boolean> = _isBluetoothOn.asStateFlow()
-
-  private val _notices = MutableSharedFlow<HidNotice>(extraBufferCapacity = 4)
-  val notices: SharedFlow<HidNotice> = _notices.asSharedFlow()
+  @Volatile
+  var isBluetoothOn: Boolean = checkBluetoothEnabled()
+    private set
 
   private val bluetoothStateReceiver =
     object : BroadcastReceiver() {
       override fun onReceive(context: Context?, intent: Intent?) {
-        if (intent?.action == BluetoothAdapter.ACTION_STATE_CHANGED) {
+        val action = intent?.action ?: return
+        if (action == BluetoothAdapter.ACTION_STATE_CHANGED) {
           val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
           val enabled = state == BluetoothAdapter.STATE_ON
-          _isBluetoothOn.value = enabled
+          isBluetoothOn = enabled
           if (state == BluetoothAdapter.STATE_TURNING_OFF || state == BluetoothAdapter.STATE_OFF) {
             handleBluetoothTurnedOff()
           } else if (enabled) {
             refreshPairedDevices()
             ensureReadiness()
+            notifyStateChanged()
           }
-        } else if (intent?.action == BluetoothDevice.ACTION_BOND_STATE_CHANGED) {
+        } else if (action == BluetoothDevice.ACTION_BOND_STATE_CHANGED) {
           refreshPairedDevices()
+          notifyStateChanged()
         }
       }
     }
@@ -143,12 +139,19 @@ class HidController private constructor(private val appContext: Context) {
         addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
         addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
       }
-    ContextCompat.registerReceiver(
-      appContext,
-      bluetoothStateReceiver,
-      filter,
-      ContextCompat.RECEIVER_NOT_EXPORTED,
-    )
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      appContext.registerReceiver(bluetoothStateReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+    } else {
+      appContext.registerReceiver(bluetoothStateReceiver, filter)
+    }
+  }
+
+  fun addListener(listener: Listener) {
+    listeners.add(listener)
+  }
+
+  fun removeListener(listener: Listener) {
+    listeners.remove(listener)
   }
 
   fun checkBluetoothEnabled(): Boolean {
@@ -165,13 +168,14 @@ class HidController private constructor(private val appContext: Context) {
 
   fun hasConnectPermission(): Boolean =
     Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
-      ContextCompat.checkSelfPermission(appContext, Manifest.permission.BLUETOOTH_CONNECT) ==
+      appContext.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) ==
         PackageManager.PERMISSION_GRANTED
 
   fun refreshPairedDevices() {
     val adapter = bluetoothAdapter
     if (adapter == null || !checkBluetoothEnabled() || !hasConnectPermission()) {
-      _pairedDevices.value = emptyList()
+      pairedDevices = emptyList()
+      notifyStateChanged()
       return
     }
     val lastUsed = prefs.getString(KEY_LAST_USED_ADDRESS, null)
@@ -198,7 +202,8 @@ class HidController private constructor(private val appContext: Context) {
           bluetoothDevice = device,
         )
       }
-    _pairedDevices.value = sortPairedDevices(mapped, lastUsed)
+    pairedDevices = sortPairedDevices(mapped, lastUsed)
+    notifyStateChanged()
   }
 
   fun ensureReadiness() {
@@ -229,8 +234,7 @@ class HidController private constructor(private val appContext: Context) {
 
   fun pauseReadiness() {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
-    connectTimeoutJob?.cancel()
-    connectTimeoutJob = null
+    clearTimeout()
     queuedDevice = null
     connectingTarget = null
     currentButtons = 0
@@ -253,9 +257,10 @@ class HidController private constructor(private val appContext: Context) {
     connectedDevice = null
     isRegistered = false
     proxyRequested = false
-    _isHidReady.value = false
-    _connectionState.value = HidConnectionState.Disconnected
+    isHidReady = false
+    connectionState = HidConnectionState.Disconnected
     HidForegroundService.stop(appContext)
+    notifyStateChanged()
   }
 
   fun connect(host: PairedHostDevice) {
@@ -264,17 +269,18 @@ class HidController private constructor(private val appContext: Context) {
     if (!checkBluetoothEnabled() || !hasConnectPermission()) return
 
     userCancelledConnect = false
-    connectTimeoutJob?.cancel()
+    clearTimeout()
     connectingTarget = device
-    _connectionState.value = HidConnectionState.Connecting(host.name, host.address)
+    connectionState = HidConnectionState.Connecting(host.name, host.address)
+    notifyStateChanged()
 
-    connectTimeoutJob =
-      scope.launch {
-        delay(CONNECT_TIMEOUT_MS)
-        if (_connectionState.value is HidConnectionState.Connecting) {
-          cancelConnectInternal(emitTimeout = true, timedOutName = host.name)
-        }
+    val timeoutTask = Runnable {
+      if (connectionState is HidConnectionState.Connecting) {
+        cancelConnectInternal(emitTimeout = true, timedOutName = host.name)
       }
+    }
+    connectTimeoutRunnable = timeoutTask
+    mainHandler.postDelayed(timeoutTask, CONNECT_TIMEOUT_MS)
 
     val proxy = hidDevice
     if (proxy != null && isRegistered) {
@@ -286,18 +292,16 @@ class HidController private constructor(private val appContext: Context) {
   }
 
   fun cancelConnect() {
-    if (_connectionState.value !is HidConnectionState.Connecting) return
+    if (connectionState !is HidConnectionState.Connecting) return
     userCancelledConnect = true
     cancelConnectInternal(emitTimeout = false, timedOutName = "")
   }
 
   fun disconnect() {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
-    connectTimeoutJob?.cancel()
-    connectTimeoutJob = null
+    clearTimeout()
     queuedDevice = null
     userCancelledConnect = true
-
     releaseAllInputs()
 
     val target = connectedDevice ?: connectingTarget
@@ -310,20 +314,19 @@ class HidController private constructor(private val appContext: Context) {
     }
     connectedDevice = null
     connectingTarget = null
-    _connectionState.value = HidConnectionState.Disconnected
+    connectionState = HidConnectionState.Disconnected
     HidForegroundService.stop(appContext)
+    notifyStateChanged()
   }
 
   fun onAppClosing() {
-    if (_connectionState.value !is HidConnectionState.Disconnected) {
+    if (connectionState !is HidConnectionState.Disconnected) {
       disconnect()
     }
     pauseReadiness()
   }
 
-  fun isConnected(): Boolean = _connectionState.value is HidConnectionState.Connected
-
-  // --- Mouse & Media HID Report Actions ---
+  fun isConnected(): Boolean = connectionState is HidConnectionState.Connected
 
   fun sendMouseMove(dx: Int, dy: Int) {
     if (dx == 0 && dy == 0) return
@@ -356,27 +359,18 @@ class HidController private constructor(private val appContext: Context) {
   }
 
   fun clickLeft() {
-    scope.launch {
-      setLeftButton(true)
-      delay(CLICK_HOLD_MS)
-      setLeftButton(false)
-    }
+    setLeftButton(true)
+    mainHandler.postDelayed({ setLeftButton(false) }, CLICK_HOLD_MS)
   }
 
   fun clickRight() {
-    scope.launch {
-      setRightButton(true)
-      delay(CLICK_HOLD_MS)
-      setRightButton(false)
-    }
+    setRightButton(true)
+    mainHandler.postDelayed({ setRightButton(false) }, CLICK_HOLD_MS)
   }
 
   fun sendPlayPause() {
-    scope.launch {
-      sendConsumerMask(HidDescriptors.CONSUMER_PLAY_PAUSE)
-      delay(MEDIA_HOLD_MS)
-      sendConsumerMask(0)
-    }
+    sendConsumerMask(HidDescriptors.CONSUMER_PLAY_PAUSE)
+    mainHandler.postDelayed({ sendConsumerMask(0) }, MEDIA_HOLD_MS)
   }
 
   fun setVolumeUp(down: Boolean) {
@@ -434,8 +428,8 @@ class HidController private constructor(private val appContext: Context) {
     }
   }
 
-  @RequiresApi(Build.VERSION_CODES.P)
   private fun initiateConnect(proxy: BluetoothHidDevice, device: BluetoothDevice, name: String) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
     val started =
       try {
         proxy.connect(device)
@@ -443,17 +437,16 @@ class HidController private constructor(private val appContext: Context) {
         false
       }
     if (!started) {
-      connectTimeoutJob?.cancel()
-      connectTimeoutJob = null
+      clearTimeout()
       connectingTarget = null
-      _connectionState.value = HidConnectionState.Disconnected
-      _notices.tryEmit(HidNotice.Failed(name))
+      connectionState = HidConnectionState.Disconnected
+      notifyStateChanged()
+      notifyNotice(HidNotice.Failed(name))
     }
   }
 
   private fun cancelConnectInternal(emitTimeout: Boolean, timedOutName: String) {
-    connectTimeoutJob?.cancel()
-    connectTimeoutJob = null
+    clearTimeout()
     queuedDevice = null
     val target = connectingTarget
     connectingTarget = null
@@ -464,15 +457,15 @@ class HidController private constructor(private val appContext: Context) {
       } catch (_: Exception) {
       }
     }
-    _connectionState.value = HidConnectionState.Disconnected
+    connectionState = HidConnectionState.Disconnected
+    notifyStateChanged()
     if (emitTimeout && timedOutName.isNotBlank()) {
-      _notices.tryEmit(HidNotice.TimedOut(timedOutName))
+      notifyNotice(HidNotice.TimedOut(timedOutName))
     }
   }
 
   private fun handleBluetoothTurnedOff() {
-    connectTimeoutJob?.cancel()
-    connectTimeoutJob = null
+    clearTimeout()
     queuedDevice = null
     connectingTarget = null
     connectedDevice = null
@@ -481,11 +474,33 @@ class HidController private constructor(private val appContext: Context) {
     proxyRequested = false
     currentButtons = 0
     currentConsumerMask = 0
-    _isHidReady.value = false
-    _pairedDevices.value = emptyList()
-    _connectionState.value = HidConnectionState.Disconnected
+    isHidReady = false
+    pairedDevices = emptyList()
+    connectionState = HidConnectionState.Disconnected
     HidForegroundService.stop(appContext)
-    _notices.tryEmit(HidNotice.BluetoothDisabled)
+    notifyStateChanged()
+    notifyNotice(HidNotice.BluetoothDisabled)
+  }
+
+  private fun clearTimeout() {
+    connectTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+    connectTimeoutRunnable = null
+  }
+
+  private fun notifyStateChanged() {
+    mainHandler.post {
+      for (listener in listeners) {
+        listener.onStateChanged()
+      }
+    }
+  }
+
+  private fun notifyNotice(notice: HidNotice) {
+    mainHandler.post {
+      for (listener in listeners) {
+        listener.onNotice(notice)
+      }
+    }
   }
 
   private fun safeDeviceName(device: BluetoothDevice): String =
@@ -510,9 +525,8 @@ class HidController private constructor(private val appContext: Context) {
     }
   }
 
-  @RequiresApi(Build.VERSION_CODES.P)
   private fun registerHidApp(proxy: BluetoothHidDevice) {
-    if (!hasConnectPermission()) return
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || !hasConnectPermission()) return
     val sdp =
       BluetoothHidDeviceAppSdpSettings(
         "SimpleHID",
@@ -527,10 +541,10 @@ class HidController private constructor(private val appContext: Context) {
     }
   }
 
-  @get:RequiresApi(Build.VERSION_CODES.P)
   private val profileListener by lazy {
     object : BluetoothProfile.ServiceListener {
       override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
         if (profile != BluetoothProfile.HID_DEVICE) return
         val hidProxy = proxy as? BluetoothHidDevice ?: return
         hidDevice = hidProxy
@@ -538,25 +552,29 @@ class HidController private constructor(private val appContext: Context) {
       }
 
       override fun onServiceDisconnected(profile: Int) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
         if (profile != BluetoothProfile.HID_DEVICE) return
         hidDevice = null
         connectedDevice = null
         isRegistered = false
         proxyRequested = false
-        _isHidReady.value = false
-        _connectionState.value = HidConnectionState.Disconnected
+        isHidReady = false
+        connectionState = HidConnectionState.Disconnected
         HidForegroundService.stop(appContext)
+        notifyStateChanged()
       }
     }
   }
 
-  @get:RequiresApi(Build.VERSION_CODES.P)
   private val hidCallback by lazy {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+      throw IllegalStateException("HID device requires Android 9+")
+    }
     object : BluetoothHidDevice.Callback() {
       override fun onAppStatusChanged(pluggedDevice: BluetoothDevice?, registered: Boolean) {
-        scope.launch {
+        mainHandler.post {
           isRegistered = registered
-          _isHidReady.value = registered
+          isHidReady = registered
           if (registered) {
             val pending = queuedDevice
             queuedDevice = null
@@ -565,7 +583,6 @@ class HidController private constructor(private val appContext: Context) {
                 initiateConnect(proxy, pending, safeDeviceName(pending))
               }
             } else if (pluggedDevice != null) {
-              // If the system already holds an active HID connection on register
               val state =
                 try {
                   hidDevice?.getConnectionState(pluggedDevice)
@@ -579,17 +596,19 @@ class HidController private constructor(private val appContext: Context) {
           } else {
             onHostDisconnected(pluggedDevice)
           }
+          notifyStateChanged()
         }
       }
 
       override fun onConnectionStateChanged(device: BluetoothDevice, state: Int) {
-        scope.launch {
+        mainHandler.post {
           when (state) {
             BluetoothProfile.STATE_CONNECTED -> onHostConnected(device)
             BluetoothProfile.STATE_CONNECTING -> {
-              if (_connectionState.value !is HidConnectionState.Connected) {
-                _connectionState.value =
+              if (connectionState !is HidConnectionState.Connected) {
+                connectionState =
                   HidConnectionState.Connecting(safeDeviceName(device), device.address)
+                notifyStateChanged()
               }
             }
             BluetoothProfile.STATE_DISCONNECTED -> onHostDisconnected(device)
@@ -612,14 +631,13 @@ class HidController private constructor(private val appContext: Context) {
       }
 
       override fun onVirtualCableUnplug(device: BluetoothDevice) {
-        scope.launch { onHostDisconnected(device) }
+        mainHandler.post { onHostDisconnected(device) }
       }
     }
   }
 
   private fun onHostConnected(device: BluetoothDevice) {
-    connectTimeoutJob?.cancel()
-    connectTimeoutJob = null
+    clearTimeout()
     queuedDevice = null
     connectingTarget = null
     userCancelledConnect = false
@@ -630,30 +648,31 @@ class HidController private constructor(private val appContext: Context) {
     val name = safeDeviceName(device)
     prefs.edit().putString(KEY_LAST_USED_ADDRESS, device.address).apply()
     refreshPairedDevices()
-    _connectionState.value = HidConnectionState.Connected(name, device.address)
+    connectionState = HidConnectionState.Connected(name, device.address)
     HidForegroundService.start(appContext, name)
+    notifyStateChanged()
   }
 
   private fun onHostDisconnected(device: BluetoothDevice?) {
-    val wasConnecting = _connectionState.value as? HidConnectionState.Connecting
+    val wasConnecting = connectionState as? HidConnectionState.Connecting
     val matchesActive =
       device == null ||
         connectedDevice?.address == device.address ||
         connectingTarget?.address == device.address
 
-    if (!matchesActive && _connectionState.value is HidConnectionState.Connected) return
+    if (!matchesActive && connectionState is HidConnectionState.Connected) return
 
-    connectTimeoutJob?.cancel()
-    connectTimeoutJob = null
+    clearTimeout()
     connectedDevice = null
     connectingTarget = null
     currentButtons = 0
     currentConsumerMask = 0
-    _connectionState.value = HidConnectionState.Disconnected
+    connectionState = HidConnectionState.Disconnected
     HidForegroundService.stop(appContext)
+    notifyStateChanged()
 
     if (wasConnecting != null && !userCancelledConnect) {
-      _notices.tryEmit(HidNotice.Failed(wasConnecting.deviceName))
+      notifyNotice(HidNotice.Failed(wasConnecting.deviceName))
     }
     userCancelledConnect = false
   }

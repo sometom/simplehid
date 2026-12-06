@@ -33,13 +33,11 @@ jobs:
 
       - name: Install Android SDK 36.1 and accept licenses
         run: |
-          SDKMANAGER="$(command -v sdkmanager || ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -n 1)"
-          (set +o pipefail; yes | "$SDKMANAGER" --licenses > /dev/null)
-          "$SDKMANAGER" --install "cmdline-tools;latest"
-          if [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
-            SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(command -v sdkmanager || ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -n 1)"
           fi
-          (set +o pipefail; yes | "$SDKMANAGER" --licenses > /dev/null)
+          yes 2>/dev/null | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
           "$SDKMANAGER" --install "platform-tools" "platforms;android-36.1" "build-tools;36.0.0"
 
       - name: Set up latest Gradle
@@ -47,22 +45,24 @@ jobs:
         with:
           gradle-version: 'current'
 
-      - name: Ensure debug keystore exists
+      - name: Build Minified Release APK
+        env:
+          KEYSTORE_PATH: ${{ github.workspace }}/ci-release.jks
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD || 'simplehid-ci-release' }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || 'simplehid-ci-release' }}
         run: |
-          if [ ! -f debug.keystore ]; then
-            keytool -genkeypair -v -keystore debug.keystore \
-              -storepass android -alias androiddebugkey -keypass android \
+          if [ ! -f "$KEYSTORE_PATH" ]; then
+            keytool -genkeypair -v -keystore "$KEYSTORE_PATH" \
+              -storepass "$STORE_PASSWORD" -alias upload -keypass "$KEY_PASSWORD" \
               -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
+              -dname "CN=SimpleHID,O=SimpleHID,C=US"
           fi
-
-      - name: Build Debug APK
-        run: gradle assembleDebug --no-daemon
+          gradle assembleRelease --no-daemon
 
       - name: Prepare Release APK
         run: |
           mkdir -p release-artifacts
-          cp app/build/outputs/apk/debug/app-debug.apk release-artifacts/SimpleHID.apk
+          cp app/build/outputs/apk/release/app-release.apk release-artifacts/SimpleHID.apk
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2

@@ -1,17 +1,17 @@
 # SimpleHID
 
-SimpleHID is an ultra-lightweight, 100% offline Android app that turns your phone into a wireless Bluetooth mouse and media remote for Windows PCs, Linux PCs, and other Android devices — with no companion software needed on the computer.
+SimpleHID is an ultra-lightweight (~100 KB), 100% offline Android app that turns your phone into a wireless Bluetooth mouse and media remote for Windows PCs, Linux PCs, and other Android devices — with no companion software needed on the computer.
 
 ## Prompt to Recreate This App
 
 Use the prompt below to recreate SimpleHID from scratch:
 
-> Build **SimpleHID**, an ultra-lightweight, 100% offline Android app that turns a phone into a wireless Bluetooth mouse and media remote for Windows, Linux, and Android devices without installing anything on the host device.
+> Build **SimpleHID**, an ultra-lightweight (~100 KB), 100% offline Android app that turns a phone into a wireless Bluetooth mouse and media remote for Windows, Linux, and Android devices without installing anything on the host device.
 >
 > **Core Principles**
-> - Keep the app tiny, fast, and battery-friendly, using only native Android capabilities, no extra third-party dependencies, no unnecessary permissions, zero internet access, and no ads or accounts.
+> - Keep the app as tiny, fast, and battery-friendly as possible (targeting around 100 KB) by using only native Android platform features — no Jetpack Compose, no Material 3 library, no extra third-party dependencies, no unnecessary permissions, zero internet access, and no ads or accounts.
 > - Support standard wireless Bluetooth HID so hosts recognize the phone as a physical mouse and media remote.
-> - Follow dynamic system colors (light and dark), a minimal app icon, and comfortable one-handed portrait ergonomics.
+> - Follow dynamic system colors (light and dark), a minimal low-footprint app icon, and comfortable one-handed portrait ergonomics.
 >
 > **Two-Screen Experience**
 > 1. **Connect Screen** (shown at launch and when disconnected):
