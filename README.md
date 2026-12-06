@@ -1,11 +1,29 @@
-<div align="center">
+# SimpleHID
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+SimpleHID is an ultra-lightweight, 100% offline Android app that turns your phone into a wireless Bluetooth mouse and media remote for Windows PCs, Linux PCs, and other Android devices — with no companion software needed on the computer.
 
-  <h1>Built with AI Studio</h2>
+## Prompt to Recreate This App
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+Use the prompt below to recreate SimpleHID from scratch:
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
-
-</div>
+> Build **SimpleHID**, an ultra-lightweight, 100% offline Android app that turns a phone into a wireless Bluetooth mouse and media remote for Windows, Linux, and Android devices without installing anything on the host device.
+>
+> **Core Principles**
+> - Keep the app tiny, fast, and battery-friendly, using only native Android capabilities, no extra third-party dependencies, no unnecessary permissions, zero internet access, and no ads or accounts.
+> - Support standard wireless Bluetooth HID so hosts recognize the phone as a physical mouse and media remote.
+> - Follow dynamic system colors (light and dark), a minimal app icon, and comfortable one-handed portrait ergonomics.
+>
+> **Two-Screen Experience**
+> 1. **Connect Screen** (shown at launch and when disconnected):
+>    - Check live Bluetooth state on startup; if Bluetooth is actually turned off, show a brief notice and exit immediately.
+>    - Show only paired devices with device-type icons and a **Last used** badge sorted first, plus quick access to system Bluetooth settings to pair new hosts.
+>    - Keep mouse readiness active while temporarily switching to Bluetooth settings, pausing readiness only when the app is closed while disconnected.
+>    - Display an inline connecting banner that immediately cancels on tap and times out cleanly if the host stops responding.
+> 2. **Mouse Control Screen** (opens automatically on connection; Back or closing disconnects):
+>    - Minimal top bar showing only a status dot and the connected device's name.
+>    - Upper half: a clean, text-free trackpad with a subtle static dot grid, a brief battery-friendly flash on tap, and a highlighted border while dragging. Single-finger swipe moves the cursor smoothly without cursor jumps, single tap left-clicks, and long press locks left-drag until lifted.
+>    - Lower half: a compact 5-button thumb pad with directional arrow scroll buttons (single step on tap, smooth repeat while held) and a text-free center right-click button (tap or hold for right-click, double-tap for Play/Pause without triggering right-click).
+>
+> **Hardware Buttons & Lock Screen**
+> - While connected, physical Volume Up and Volume Down buttons adjust the host device's volume without changing the phone's volume.
+> - Allow normal screen timeout, keep the connection alive while locked with a quiet ongoing status notification, show the remote directly over the lock screen when waking the phone (where permitted), and return to the device list if the connection drops.

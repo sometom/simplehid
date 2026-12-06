@@ -1,0 +1,8 @@
+{
+  "name": "SimpleHID",
+  "description": "Ultra-lightweight 100% offline Bluetooth HID wireless mouse and media remote for Windows, Linux, and Android.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
